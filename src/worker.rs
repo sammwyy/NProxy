@@ -1,5 +1,6 @@
 use anyhow::bail;
 use axum::{routing::any, Router};
+use tower_http::cors::{CorsLayer, Any};
 use std::{collections::HashMap, net::SocketAddr};
 
 use crate::{config::server_config::ServerConfig, handlers::http::handle_request};
@@ -43,8 +44,10 @@ impl Worker {
     pub async fn start(self) -> Result<(), hyper::Error> {
         tracing_subscriber::fmt::init();
 
+        let cors = CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any);
         let app = Router::new()
             .fallback(any(handle_request))
+            .layer(cors)
             .with_state(self.clone());
         let addr: SocketAddr = self.listener.parse().unwrap();
 

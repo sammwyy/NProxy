@@ -7,18 +7,33 @@ use crate::{
 };
 
 use super::{http_proxy::handle_proxy, http_static::handle_static};
+use crate::security::{preflight, add_security_headers};
+use crate::scripts::middleware::MiddlewareRegistry;
 
 pub async fn handle_location(
     req: Request<Body>,
     location: &ServerLocationConfig,
 ) -> Response<Body> {
+    let mut req = req;
+    if let Some(resp) = crate::security::cors_preflight(&req, location) {
+        return resp;
+    }
+    if let Some(block) = preflight(&req, location) {
+        return add_security_headers(block, location);
+    }
     let root = &location.root;
     let proxy_to = &location.proxy_to;
 
+    let registry = MiddlewareRegistry::new_from_location(location);
+
+    req = registry.apply_request(req);
+
     if root.is_some() {
-        return handle_static(req, location).await;
+        let resp = handle_static(req, location).await;
+        return registry.apply_response(add_security_headers(resp, location));
     } else if proxy_to.is_some() {
-        return handle_proxy(req, location).await;
+        let resp = handle_proxy(req, location).await;
+        return registry.apply_response(add_security_headers(resp, location));
     }
 
     return Response::builder()
